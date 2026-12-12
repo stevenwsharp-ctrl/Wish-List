@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steven's Christmas List</title>
+<style>
+  :root {
+    --red: #b3261e; --red-dark: #8c1d17; --green: #1f6f43; --green-light: #e6f3ec;
+    --ink: #222; --muted: #6b6b6b; --line: #e4e0d8; --bg: #faf7f2; --card: #fff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--ink); line-height: 1.45; }
+  header { background: var(--red); color: #fff; padding: 18px 20px; display: flex;
+           align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 1.4rem; }
+  header .who { font-size: .9rem; opacity: .95; }
+  main { max-width: 820px; margin: 0 auto; padding: 20px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid transparent; padding: 8px 14px; }
+  .btn-primary { background: var(--green); color: #fff; }
+  .btn-primary:hover { background: #185a36; }
+  .btn-ghost { background: transparent; border-color: rgba(255,255,255,.7); color: #fff; }
+  .btn-light { background: #fff; border-color: var(--line); color: var(--ink); }
+  .btn-danger { background: #fff; border-color: #e8b4b0; color: var(--red); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+  .banner { background: #fff6dd; border: 1px solid #f0dc9c; border-radius: 10px; padding: 10px 14px; font-size: .9rem; margin-bottom: 16px; }
+
+  /* Who are you */
+  #gate { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px;
+          background: linear-gradient(160deg, var(--red), var(--red-dark)); }
+  #gate .box { background: #fff; border-radius: 16px; padding: 32px 28px; max-width: 380px; width: 100%; text-align: center; }
+  #gate h1 { margin: 0 0 6px; color: var(--red); }
+  #gate p { color: var(--muted); margin: 0 0 22px; }
+  #gate .choices { display: grid; gap: 12px; }
+  #gate .choices button { padding: 14px; font-size: 1.05rem; }
+  #pinRow { display: none; margin-top: 16px; gap: 8px; }
+  #pinRow input { flex: 1; }
+  #pinError { color: var(--red); font-size: .85rem; min-height: 1.2em; margin-top: 6px; }
+
+  /* Form */
+  label { display: block; font-size: .85rem; font-weight: 600; margin: 10px 0 4px; }
+  input, textarea, select { width: 100%; font: inherit; padding: 9px 10px; border: 1px solid var(--line);
+                            border-radius: 8px; background: #fff; }
+  textarea { min-height: 70px; resize: vertical; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .form-actions { margin-top: 14px; display: flex; gap: 8px; }
+
+  /* Items */
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 12px; }
+  .toolbar h2 { margin: 0; font-size: 1.15rem; }
+  .filters button { background: #fff; border-color: var(--line); padding: 6px 12px; font-size: .9rem; }
+  .filters button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .item { display: flex; gap: 14px; align-items: flex-start; }
+  .item.bought { background: var(--green-light); border-color: #b9dcc7; }
+  .item .body { flex: 1; min-width: 0; }
+  .item h3 { margin: 0 0 4px; font-size: 1.05rem; word-wrap: break-word; }
+  .item .meta { font-size: .85rem; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+  .item .details { margin: 8px 0 0; white-space: pre-wrap; word-wrap: break-word; }
+  .item a.link { display: inline-block; margin-top: 8px; color: var(--red); font-weight: 600; word-break: break-all; }
+  .pri-high { color: var(--red); font-weight: 700; }
+  .check { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 82px; font-size: .8rem; color: var(--muted); }
+  .check input { width: 26px; height: 26px; accent-color: var(--green); cursor: pointer; }
+  .tag-bought { color: var(--green); font-weight: 700; font-size: .85rem; margin-top: 6px; }
+  .item-actions { display: flex; gap: 6px; flex-direction: column; }
+  .item-actions button { padding: 5px 10px; font-size: .85rem; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
+  .hidden { display: none !important; }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } .item { flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+
+<!-- WHO ARE YOU -->
+<div id="gate">
+  <div class="box">
+    <h1>🎄 Steven's Christmas List</h1>
+    <p>Who are you?</p>
+    <div class="choices">
+      <button class="btn-primary" id="pickSteven">I am Steven</button>
+      <button class="btn-light" id="pickGuest">I am a Guest</button>
+    </div>
+    <div id="pinRow" style="display:none">
+      <input id="pinInput" type="password" placeholder="Enter Steven's PIN" autocomplete="off">
+      <button class="btn-primary" id="pinGo">Go</button>
+    </div>
+    <div id="pinError"></div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app" class="hidden">
+  <header>
+    <h1>🎄 Steven's Christmas List</h1>
+    <div class="who"><span id="whoLabel"></span>
+      <button class="btn-ghost" id="switchUser" style="margin-left:10px;padding:5px 10px;">Switch user</button>
+    </div>
+  </header>
+  <main>
+    <div id="demoBanner" class="banner hidden">
+      <strong>Demo mode:</strong> items save only in this browser. Add your Firebase settings in <code>index.html</code> to share the list (see README).
+    </div>
+
+    <!-- STEVEN: add / edit form -->
+    <section id="stevenPanel" class="hidden">
+      <div class="card">
+        <h2 id="formTitle" style="margin:0 0 4px;font-size:1.15rem;">Add a gift</h2>
+        <div style="font-size:.85rem;color:var(--muted);">Paste a link, then add details. Guests see this list. You do not see what guests bought.</div>
+        <form id="itemForm">
+          <label for="fUrl">Link</label>
+          <input id="fUrl" type="text" placeholder="https://www.example.com/product" autocomplete="off">
+          <label for="fName">Gift name</label>
+          <input id="fName" type="text" placeholder="Leave empty to use the website name" autocomplete="off">
+          <label for="fDetails">Details (size, color, model, notes)</label>
+          <textarea id="fDetails" placeholder="Size L, black. Any brand is OK."></textarea>
+          <div class="row">
+            <div>
+              <label for="fPrice">Price (optional)</label>
+              <input id="fPrice" type="text" placeholder="$49" autocomplete="off">
+            </div>
+            <div>
+              <label for="fPriority">Priority</label>
+              <select id="fPriority">
+                <option value="2">Normal</option>
+                <option value="1">Really want</option>
+                <option value="3">Nice to have</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn-primary" id="saveBtn">Add to list</button>
+            <button type="button" class="btn-light hidden" id="cancelEdit">Cancel</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <h2 id="listTitle">Gifts</h2>
+      <div class="filters hidden" id="guestFilters">
+        <button data-f="all" class="active">All</button>
+        <button data-f="needed">Still needed</button>
+        <button data-f="bought">Purchased</button>
+      </div>
+    </div>
+    <div id="list"></div>
+  </main>
+</div>
+
+<script type="module">
+/* ============================================================
+   SETTINGS — edit these
+   ============================================================ */
+
+// 1. Firebase Realtime Database settings (see README).
+//    Leave apiKey empty to run in demo mode (this browser only).
+const FIREBASE_CONFIG = {
+  apiKey: "",
+  authDomain: "",
+  databaseURL: "",
+  projectId: "",
+  appId: ""
+};
+
+// 2. Optional PIN for the "Steven" view. Leave "" for no PIN.
+//    Note: this only stops casual clicks. It is not real security.
+const STEVEN_PIN = "";
+
+/* ============================================================
+   STORAGE — Firebase if configured, else localStorage
+   ============================================================ */
+const useFirebase = Boolean(FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.databaseURL);
+let store;
+
+if (useFirebase) {
+  const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
+  const db = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js");
+  const app = initializeApp(FIREBASE_CONFIG);
+  const database = db.getDatabase(app);
+  const itemsRef = db.ref(database, "items");
+  store = {
+    subscribe(cb) {
+      db.onValue(itemsRef, snap => {
+        const val = snap.val() || {};
+        cb(Object.entries(val).map(([id, v]) => ({ id, ...v })));
+      }, err => alert("Could not load the list: " + err.message));
+    },
+    add(item)        { return db.set(db.push(itemsRef), item); },
+    update(id, patch){ return db.update(db.ref(database, "items/" + id), patch); },
+    remove(id)       { return db.remove(db.ref(database, "items/" + id)); }
+  };
+} else {
+  const KEY = "xmas-list-items";
+  let listeners = [];
+  const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+  const write = obj => { try { localStorage.setItem(KEY, JSON.stringify(obj)); } catch {} emit(obj); };
+  const emit = obj => listeners.forEach(cb => cb(Object.entries(obj).map(([id, v]) => ({ id, ...v }))));
+  store = {
+    subscribe(cb) { listeners.push(cb); emit(read()); },
+    add(item)        { const o = read(); o["i" + Date.now()] = item; write(o); return Promise.resolve(); },
+    update(id, patch){ const o = read(); if (o[id]) Object.assign(o[id], patch); write(o); return Promise.resolve(); },
+    remove(id)       { const o = read(); delete o[id]; write(o); return Promise.resolve(); }
+  };
+  document.getElementById("demoBanner").classList.remove("hidden");
+}
+
+/* ============================================================
+   APP
+   ============================================================ */
+const $ = id => document.getElementById(id);
+let role = null;           // "steven" | "guest"
+let items = [];
+let filter = "all";
+let editingId = null;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const normalizeUrl = u => { u = (u || "").trim(); if (!u) return ""; return /^https?:\/\//i.test(u) ? u : "https://" + u; };
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+const PRI = { "1": "Really want", "2": "Normal", "3": "Nice to have" };
+
+/* ---- Who are you ---- */
+function enter(r) {
+  role = r;
+  try { sessionStorage.setItem("xmas-role", r); } catch {}
+  $("gate").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  $("whoLabel").textContent = r === "steven" ? "Viewing as Steven" : "Viewing as Guest";
+  $("stevenPanel").classList.toggle("hidden", r !== "steven");
+  $("guestFilters").classList.toggle("hidden", r !== "guest");
+  $("listTitle").textContent = r === "steven" ? "My wish list" : "Steven's gifts";
+  render();
+}
+$("pickGuest").onclick = () => enter("guest");
+$("pickSteven").onclick = () => {
+  if (!STEVEN_PIN) return enter("steven");
+  $("pinRow").style.display = "flex";
+  $("pinInput").focus();
+};
+const checkPin = () => {
+  if ($("pinInput").value === STEVEN_PIN) { $("pinError").textContent = ""; enter("steven"); }
+  else $("pinError").textContent = "Wrong PIN.";
+};
+$("pinGo").onclick = checkPin;
+$("pinInput").onkeydown = e => { if (e.key === "Enter") checkPin(); };
+$("switchUser").onclick = () => {
+  try { sessionStorage.removeItem("xmas-role"); } catch {}
+  role = null; resetForm();
+  $("pinRow").style.display = "none"; $("pinInput").value = "";
+  $("app").classList.add("hidden");
+  $("gate").classList.remove("hidden");
+};
+
+/* ---- Steven: add / edit ---- */
+function resetForm() {
+  editingId = null;
+  $("itemForm").reset();
+  $("formTitle").textContent = "Add a gift";
+  $("saveBtn").textContent = "Add to list";
+  $("cancelEdit").classList.add("hidden");
+}
+$("cancelEdit").onclick = resetForm;
+
+$("itemForm").onsubmit = async e => {
+  e.preventDefault();
+  const url = normalizeUrl($("fUrl").value);
+  let name = $("fName").value.trim();
+  const details = $("fDetails").value.trim();
+  if (!url && !name) { alert("Add a link or a gift name."); return; }
+  if (!name) name = hostOf(url) || "Gift";
+  const data = { url, name, details, price: $("fPrice").value.trim(), priority: $("fPriority").value };
+  try {
+    if (editingId) await store.update(editingId, data);
+    else await store.add({ ...data, createdAt: Date.now(), purchased: false, purchasedBy: "" });
+    resetForm();
+  } catch (err) { alert("Could not save: " + err.message); }
+};
+
+// Paste a link: fill the name from the website if the name is empty.
+$("fUrl").addEventListener("paste", () => setTimeout(() => {
+  if (!$("fName").value.trim()) {
+    const h = hostOf(normalizeUrl($("fUrl").value));
+    if (h) $("fName").placeholder = "e.g. item from " + h;
+  }
+}, 0));
+
+function startEdit(id) {
+  const it = items.find(x => x.id === id); if (!it) return;
+  editingId = id;
+  $("fUrl").value = it.url || ""; $("fName").value = it.name || "";
+  $("fDetails").value = it.details || ""; $("fPrice").value = it.price || "";
+  $("fPriority").value = it.priority || "2";
+  $("formTitle").textContent = "Edit gift";
+  $("saveBtn").textContent = "Save changes";
+  $("cancelEdit").classList.remove("hidden");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+/* ---- Guest: purchased ---- */
+async function togglePurchased(id, checked) {
+  try {
+    if (checked) {
+      const who = prompt("Your name (optional). Only guests see this.") ?? "";
+      await store.update(id, { purchased: true, purchasedBy: who.trim(), purchasedAt: Date.now() });
+    } else {
+      if (!confirm("Mark this gift as NOT purchased?")) { render(); return; }
+      await store.update(id, { purchased: false, purchasedBy: "", purchasedAt: null });
+    }
+  } catch (err) { alert("Could not save: " + err.message); render(); }
+}
+
+/* ---- Filters ---- */
+document.querySelectorAll("#guestFilters button").forEach(b => b.onclick = () => {
+  filter = b.dataset.f;
+  document.querySelectorAll("#guestFilters button").forEach(x => x.classList.toggle("active", x === b));
+  render();
+});
+
+/* ---- Render ---- */
+function render() {
+  if (!role) return;
+  let list = [...items].sort((a, b) => (a.priority || "2").localeCompare(b.priority || "2") || (a.createdAt || 0) - (b.createdAt || 0));
+  if (role === "guest") {
+    const bought = list.filter(i => i.purchased).length;
+    $("listTitle").textContent = `Steven's gifts (${bought} of ${list.length} purchased)`;
+    if (filter === "needed") list = list.filter(i => !i.purchased);
+    if (filter === "bought") list = list.filter(i => i.purchased);
+  } else {
+    $("listTitle").textContent = `My wish list (${list.length})`;
+  }
+
+  if (!list.length) {
+    $("list").innerHTML = `<div class="card empty">${role === "steven" ? "No gifts yet. Paste a link above to add one." : "No gifts here."}</div>`;
+    return;
+  }
+
+  $("list").innerHTML = list.map(it => {
+    const pri = it.priority || "2";
+    const meta = [
+      it.price ? `<span>💲 ${esc(it.price)}</span>` : "",
+      `<span class="${pri === "1" ? "pri-high" : ""}">${esc(PRI[pri])}</span>`,
+      it.url ? `<span>${esc(hostOf(it.url))}</span>` : ""
+    ].join("");
+    const body = `
+      <div class="body">
+        <h3>${esc(it.name)}</h3>
+        <div class="meta">${meta}</div>
+        ${it.details ? `<p class="details">${esc(it.details)}</p>` : ""}
+        ${it.url ? `<a class="link" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">View item ↗</a>` : ""}
+        ${role === "guest" && it.purchased ? `<div class="tag-bought">✓ Purchased${it.purchasedBy ? " by " + esc(it.purchasedBy) : ""}</div>` : ""}
+      </div>`;
+    if (role === "guest") {
+      return `<div class="card item ${it.purchased ? "bought" : ""}">
+        <label class="check"><input type="checkbox" data-id="${esc(it.id)}" ${it.purchased ? "checked" : ""}>${it.purchased ? "Purchased" : "Mark bought"}</label>
+        ${body}</div>`;
+    }
+    // Steven: no purchased status, so gifts stay a surprise
+    return `<div class="card item">${body}
+      <div class="item-actions">
+        <button class="btn-light" data-edit="${esc(it.id)}">Edit</button>
+        <button class="btn-danger" data-del="${esc(it.id)}">Delete</button>
+      </div></div>`;
+  }).join("");
+
+  $("list").querySelectorAll("input[type=checkbox][data-id]").forEach(cb =>
+    cb.onchange = () => togglePurchased(cb.dataset.id, cb.checked));
+  $("list").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => startEdit(b.dataset.edit));
+  $("list").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    const it = items.find(x => x.id === b.dataset.del);
+    if (confirm(`Delete "${it?.name || "this gift"}"?`)) {
+      try { await store.remove(b.dataset.del); } catch (err) { alert("Could not delete: " + err.message); }
+    }
+  });
+}
+
+store.subscribe(list => { items = list; render(); });
+
+// Keep the role during this browser tab session.
+try { const r = sessionStorage.getItem("xmas-role"); if (r === "guest" || r === "steven") enter(r); } catch {}
+</script>
+</body>
+</html>
