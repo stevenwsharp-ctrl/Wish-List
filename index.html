@@ -294,11 +294,18 @@ function slugWords(url) {
     return decodeURIComponent(cand).replace(/[-_+]+/g, " ").replace(/\.\w+$/, "").trim();
   } catch { return ""; }
 }
+// Search words that point to the exact product:
+// product words from the store link (e.g. Amazon's title in the URL) + any extra words from the gift name,
+// then "product white background" so the result is a clean store photo, not a lifestyle shot.
 function searchTerms(it) {
-  const name = (it.name || "").trim();
   const host = hostOf(it.url || "");
-  if (name && name !== host && name !== "Gift") return name;
-  return slugWords(it.url || "") || name;
+  let name = (it.name || "").trim();
+  if (name === host || name === "Gift") name = "";
+  const slug = slugWords(it.url || "");
+  const seen = new Set(slug.toLowerCase().split(/\s+/));
+  const extra = name.split(/\s+/).filter(w => w && !seen.has(w.toLowerCase())).join(" ");
+  const q = [slug, extra].filter(Boolean).join(" ").trim();
+  return q ? q + " product white background" : "";
 }
 
 /* ---- Product pictures ----
