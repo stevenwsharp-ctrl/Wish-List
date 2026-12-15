@@ -67,7 +67,15 @@
   .thumb { width: 110px; height: 110px; object-fit: contain; background: #fff; border: 1px solid var(--line);
            border-radius: 10px; flex-shrink: 0; }
   a.thumb-link { flex-shrink: 0; line-height: 0; }
-  .img-row { display: flex; gap: 10px; align-items: flex-start; }
+  .drop-zone { display: flex; gap: 12px; align-items: flex-start; border: 2px dashed #d6cfc2; border-radius: 10px;
+               padding: 10px; background: #fffdf9; outline: none; }
+  .drop-zone:focus, .drop-zone.over { border-color: var(--green); background: var(--green-light); }
+  .drop-help { font-size: .85rem; color: var(--muted); }
+  .file-link { display: inline; font-weight: 600; color: var(--red); text-decoration: underline; cursor: pointer; margin: 0; font-size: inherit; }
+  kbd { background: #eee; border-radius: 4px; padding: 0 4px; font-size: .8rem; }
+  .add-pic { width: 110px; height: 110px; flex-shrink: 0; border: 2px dashed #d6cfc2; border-radius: 10px; background: #fffdf9;
+             color: var(--muted); font-size: .8rem; display: flex; align-items: center; justify-content: center; text-align: center; padding: 6px; }
+  .add-pic:hover { border-color: var(--green); color: var(--green); }
   .preview { width: 64px; height: 64px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
   .img-status { font-size: .8rem; color: var(--muted); min-height: 1.1em; margin-top: 3px; }
   .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
@@ -117,12 +125,16 @@
           <input id="fUrl" type="text" placeholder="https://www.example.com/product" autocomplete="off">
           <label for="fName">Gift name</label>
           <input id="fName" type="text" placeholder="Leave empty to use the website name" autocomplete="off">
-          <label for="fImage">Picture link <span style="font-weight:400;color:var(--muted)">(found automatically from the link — or paste one: right-click the product photo → Copy image address)</span></label>
-          <div class="img-row">
+          <label for="fImage">Picture</label>
+          <div id="dropZone" class="drop-zone" tabindex="0">
             <img id="fPreview" class="preview hidden" alt="">
             <div style="flex:1">
-              <input id="fImage" type="text" placeholder="https://.../photo.jpg" autocomplete="off">
+              <div class="drop-help"><strong>Easiest:</strong> on the product page, right-click the photo → <em>Copy Image</em>, then click here and press <kbd>Ctrl</kbd>+<kbd>V</kbd> (<kbd>⌘</kbd>+<kbd>V</kbd> on Mac). You can also drag a photo here or
+                <label for="fFile" class="file-link">choose a file</label>.</div>
+              <input id="fFile" type="file" accept="image/*" class="hidden">
+              <input id="fImage" type="text" placeholder="…or paste a picture link (https://…/photo.jpg)" autocomplete="off" style="margin-top:6px">
               <div id="imgStatus" class="img-status"></div>
+              <button type="button" id="clearImg" class="btn-light hidden" style="padding:3px 10px;font-size:.8rem;margin-top:4px">Remove picture</button>
             </div>
           </div>
           <label for="fDetails">Details (size, color, model, notes)</label>
@@ -281,14 +293,67 @@ async function lookupLink(url) {
   } catch { return {}; }
 }
 
+let imageData = "";   // a pasted / uploaded picture, stored as a small JPEG
+
 function showPreview(src) {
   const p = $("fPreview");
+  $("clearImg").classList.toggle("hidden", !src);
   if (!src) { p.classList.add("hidden"); p.removeAttribute("src"); return; }
   p.onerror = () => { p.classList.add("hidden"); $("imgStatus").textContent = "This picture link does not load. Paste a different one."; };
   p.onload = () => { p.classList.remove("hidden"); };
   p.src = src;
 }
-$("fImage").addEventListener("input", () => { $("imgStatus").textContent = ""; showPreview($("fImage").value.trim()); });
+$("fImage").addEventListener("input", () => { imageData = ""; $("imgStatus").textContent = ""; showPreview($("fImage").value.trim()); });
+
+// Shrink a picture file to max 400px and turn it into a JPEG data URL (about 20–40 KB).
+function fileToSmallJpeg(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const max = 400, s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("bad image")); };
+    img.src = url;
+  });
+}
+async function useImageFile(file) {
+  if (!file || !file.type.startsWith("image/")) return false;
+  $("imgStatus").textContent = "Adding picture…";
+  try {
+    imageData = await fileToSmallJpeg(file);
+    $("fImage").value = "";
+    showPreview(imageData);
+    $("imgStatus").textContent = "Picture added ✓";
+  } catch { $("imgStatus").textContent = "This picture could not be used. Try a different one."; }
+  return true;
+}
+
+// Paste a picture anywhere in the form (Ctrl+V / ⌘+V)
+$("itemForm").addEventListener("paste", async e => {
+  const file = [...(e.clipboardData?.items || [])].find(i => i.kind === "file" && i.type.startsWith("image/"))?.getAsFile();
+  if (file) { e.preventDefault(); await useImageFile(file); }
+});
+// Drag and drop
+const dz = $("dropZone");
+dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("over"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("over"));
+dz.addEventListener("drop", async e => {
+  e.preventDefault(); dz.classList.remove("over");
+  const file = e.dataTransfer.files?.[0];
+  if (file) return useImageFile(file);
+  const link = e.dataTransfer.getData("text/uri-list") || e.dataTransfer.getData("text/plain");
+  if (link) { imageData = ""; $("fImage").value = link.trim(); showPreview(link.trim()); }
+});
+$("fFile").addEventListener("change", e => useImageFile(e.target.files?.[0]));
+$("clearImg").addEventListener("click", () => { imageData = ""; $("fImage").value = ""; showPreview(""); $("imgStatus").textContent = ""; });
 
 let lastLooked = "";
 async function autoFill() {
@@ -299,8 +364,10 @@ async function autoFill() {
   const { image, title } = await lookupLink(url);
   if (normalizeUrl($("fUrl").value) !== url) return; // link changed meanwhile
   if (title && !$("fName").value.trim()) $("fName").value = title.slice(0, 120);
-  if (image && !$("fImage").value.trim()) { $("fImage").value = image; showPreview(image); }
-  $("imgStatus").textContent = image ? "Picture found." : "No picture found. You can paste a picture link.";
+  if (imageData || $("fImage").value.trim()) { $("imgStatus").textContent = ""; return; }
+  if (image) { $("fImage").value = image; showPreview(image); }
+  $("imgStatus").textContent = image ? "Picture found ✓"
+    : "No picture found (Amazon often blocks this). Copy the photo on the product page and paste it here.";
 }
 $("fUrl").addEventListener("change", autoFill);
 $("fUrl").addEventListener("paste", () => setTimeout(autoFill, 50));
@@ -308,6 +375,7 @@ $("fUrl").addEventListener("paste", () => setTimeout(autoFill, 50));
 function resetForm() {
   editingId = null;
   lastLooked = "";
+  imageData = "";
   $("itemForm").reset();
   showPreview("");
   $("imgStatus").textContent = "";
@@ -323,7 +391,7 @@ $("itemForm").onsubmit = async e => {
   let name = $("fName").value.trim();
   const details = $("fDetails").value.trim();
   if (!url && !name) { alert("Add a link or a gift name."); return; }
-  let image = normalizeUrl($("fImage").value);
+  let image = imageData || normalizeUrl($("fImage").value);
   if (url && (!image || !name)) {
     $("saveBtn").disabled = true; $("imgStatus").textContent = "Finding picture…";
     const found = await lookupLink(url);
@@ -345,13 +413,17 @@ function startEdit(id) {
   editingId = id;
   $("fUrl").value = it.url || ""; $("fName").value = it.name || "";
   $("fDetails").value = it.details || ""; $("fPrice").value = it.price || "";
-  $("fImage").value = it.image || ""; showPreview(it.image || ""); $("imgStatus").textContent = "";
+  const isData = (it.image || "").startsWith("data:");
+  imageData = isData ? it.image : "";
+  $("fImage").value = isData ? "" : (it.image || "");
+  showPreview(it.image || ""); $("imgStatus").textContent = "";
   lastLooked = normalizeUrl(it.url || "");
   $("fPriority").value = it.priority || "2";
   $("formTitle").textContent = "Edit gift";
   $("saveBtn").textContent = "Save changes";
   $("cancelEdit").classList.remove("hidden");
   window.scrollTo({ top: 0, behavior: "smooth" });
+  if (!it.image) { $("dropZone").focus({ preventScroll: true }); $("imgStatus").textContent = "Copy the product photo, then press Ctrl+V (⌘+V on Mac)."; }
 }
 
 /* ---- Guest: purchased ---- */
@@ -403,7 +475,7 @@ function render() {
       ? (it.url
           ? `<a class="thumb-link" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('a').remove()"></a>`
           : `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`)
-      : "";
+      : (role === "steven" ? `<button type="button" class="add-pic" data-edit="${esc(it.id)}">＋ Add picture</button>` : "");
     const body = `${thumb}
       <div class="body">
         <h3>${esc(it.name)}</h3>
