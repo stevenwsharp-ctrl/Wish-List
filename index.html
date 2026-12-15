@@ -134,6 +134,17 @@
       <strong>Demo mode:</strong> items save only in this browser. Add your Firebase settings in <code>index.html</code> to share the list (see README).
     </div>
 
+    <!-- DO NOT BUY -->
+    <section id="dontCard" class="card dont hidden" style="margin-bottom:18px">
+      <h2 id="dontTitle">Do not buy</h2>
+      <div class="dont-help" id="dontHelp"></div>
+      <form id="dontForm" class="dont-add hidden">
+        <input id="dontInput" type="text" placeholder="Example: more socks, another ski jacket" autocomplete="off" maxlength="200">
+        <button type="submit" class="btn-primary">Add</button>
+      </form>
+      <ul id="dontList"></ul>
+    </section>
+
     <!-- STEVEN: add / edit form -->
     <section id="stevenPanel" class="hidden">
       <div class="card">
@@ -192,17 +203,6 @@
       </div>
     </div>
     <div id="list"></div>
-
-    <!-- DO NOT BUY -->
-    <section id="dontCard" class="card dont hidden" style="margin-top:22px">
-      <h2 id="dontTitle">Do not buy</h2>
-      <div class="dont-help" id="dontHelp"></div>
-      <form id="dontForm" class="dont-add hidden">
-        <input id="dontInput" type="text" placeholder="Example: more socks, another ski jacket" autocomplete="off" maxlength="200">
-        <button type="submit" class="btn-primary">Add</button>
-      </form>
-      <ul id="dontList"></ul>
-    </section>
   </main>
 </div>
 
