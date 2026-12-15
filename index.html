@@ -80,6 +80,13 @@
   .add-pic:hover { border-color: var(--green); color: var(--green); }
   .preview { width: 64px; height: 64px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
   .img-status { font-size: .8rem; color: var(--muted); min-height: 1.1em; margin-top: 3px; }
+  .item.child { margin-left: 46px; border-left: 4px solid #d6cfc2; position: relative; }
+  .item.child::before { content: "↳"; position: absolute; left: -34px; top: 14px; font-size: 1.4rem; color: #b5ab99; }
+  .item.locked { opacity: .5; filter: grayscale(1); background: #f3f1ed; }
+  .item.locked .check input { cursor: not-allowed; }
+  .dep-note { font-size: .85rem; margin-top: 6px; color: var(--muted); font-style: italic; }
+  .dep-note.ok { color: var(--green); font-style: normal; font-weight: 600; }
+  @media (max-width: 560px) { .item.child { margin-left: 22px; } .item.child::before { left: -20px; } }
   .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
   .hidden { display: none !important; }
   @media (max-width: 560px) { .row { grid-template-columns: 1fr; } .item { flex-wrap: wrap; } .thumb { width: 84px; height: 84px; } }
@@ -155,6 +162,9 @@
               </select>
             </div>
           </div>
+          <label for="fParent">Only wanted if this gift is bought (optional)</label>
+          <select id="fParent"><option value="">— No, wanted on its own —</option></select>
+          <div id="parentNote" class="img-status"></div>
           <div class="form-actions">
             <button type="submit" class="btn-primary" id="saveBtn">Add to list</button>
             <button type="button" class="btn-light hidden" id="cancelEdit">Cancel</button>
@@ -446,6 +456,7 @@ function resetForm() {
   lastLooked = "";
   imageData = "";
   $("itemForm").reset();
+  fillParentOptions(null);
   showPreview("");
   $("imgStatus").textContent = "";
   $("formTitle").textContent = "Add a gift";
@@ -469,7 +480,8 @@ $("itemForm").onsubmit = async e => {
     if (!name && found.title) name = found.title.slice(0, 120);
   }
   if (!name) name = hostOf(url) || "Gift";
-  const data = { url, name, details, image, imageTried: true, price: $("fPrice").value.trim(), priority: $("fPriority").value };
+  const data = { url, name, details, image, imageTried: true, price: $("fPrice").value.trim(), priority: $("fPriority").value,
+                 parentId: $("fParent").value || "" };
   try {
     if (editingId) await store.update(editingId, data);
     else await store.add({ ...data, createdAt: Date.now(), purchased: false, purchasedBy: "" });
@@ -489,6 +501,8 @@ function startEdit(id) {
   if (!it.image) webPreview();
   lastLooked = normalizeUrl(it.url || "");
   $("fPriority").value = it.priority || "2";
+  fillParentOptions(id);
+  $("fParent").value = items.some(x => x.id === it.parentId) ? it.parentId : "";
   $("formTitle").textContent = "Edit gift";
   $("saveBtn").textContent = "Save changes";
   $("cancelEdit").classList.remove("hidden");
@@ -516,6 +530,23 @@ document.querySelectorAll("#guestFilters button").forEach(b => b.onclick = () =>
 });
 
 /* ---- Render ---- */
+/* ---- "Only wanted if" (one gift depends on another) ---- */
+const displayName = it => isBadTitle(it.name) ? (slugName(it.url || "") || it.name) : it.name;
+const parentOf = it => it.parentId ? items.find(x => x.id === it.parentId && !x.parentId && x.id !== it.id) : null;
+
+// The dropdown lists gifts that do not depend on another gift (one level only).
+function fillParentOptions(editId) {
+  const sel = $("fParent"), keep = sel.value;
+  const hasChildren = editId && items.some(x => x.parentId === editId);
+  const opts = items.filter(x => x.id !== editId && !x.parentId)
+    .sort((a, b) => displayName(a).localeCompare(displayName(b)));
+  sel.innerHTML = `<option value="">— No, wanted on its own —</option>` +
+    opts.map(x => `<option value="${esc(x.id)}">${esc(displayName(x))}</option>`).join("");
+  sel.disabled = !!hasChildren;
+  $("parentNote").textContent = hasChildren ? "Other gifts depend on this gift, so it cannot depend on another gift." : "";
+  if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+
 function render() {
   if (!role) return;
   let list = [...items].sort((a, b) => (a.priority || "2").localeCompare(b.priority || "2") || (a.createdAt || 0) - (b.createdAt || 0));
@@ -528,6 +559,17 @@ function render() {
     $("listTitle").textContent = `My wish list (${list.length})`;
   }
 
+  // Put each dependent gift directly under the gift it depends on.
+  const shown = new Set(list.map(i => i.id));
+  const ordered = [];
+  for (const it of list) {
+    if (parentOf(it) && shown.has(it.parentId)) continue;   // placed under its parent below
+    ordered.push(it);
+    for (const ch of list) if (ch.parentId === it.id && parentOf(ch)) ordered.push(ch);
+  }
+  list = ordered;
+  if (role === "steven" && editingId === null) fillParentOptions(null);
+
   if (!list.length) {
     $("list").innerHTML = `<div class="card empty">${role === "steven" ? "No gifts yet. Paste a link above to add one." : "No gifts here."}</div>`;
     return;
@@ -535,6 +577,16 @@ function render() {
 
   $("list").innerHTML = list.map(it => {
     const pri = it.priority || "2";
+    const parent = parentOf(it);
+    // Guests: a dependent gift is greyed out until the gift it depends on is purchased.
+    // Steven: never shows purchase status, so the note only says what it depends on.
+    const locked = role === "guest" && parent && !parent.purchased && !it.purchased;
+    const depNote = !parent ? "" : role === "steven"
+      ? `<div class="dep-note">Only wanted if “${esc(displayName(parent))}” is bought</div>`
+      : parent.purchased
+        ? `<div class="dep-note ok">✓ “${esc(displayName(parent))}” is purchased, so this is now wanted</div>`
+        : `<div class="dep-note">Only wanted if “${esc(displayName(parent))}” (above) is purchased first</div>`;
+    const cls = (parent ? " child" : "") + (locked ? " locked" : "");
     const meta = [
       it.price ? `<span>💲 ${esc(it.price)}</span>` : "",
       `<span class="${pri === "1" ? "pri-high" : ""}">${esc(PRI[pri])}</span>`,
@@ -553,19 +605,20 @@ function render() {
       : `<span class="thumb-wrap" style="line-height:0">${img}</span>`;
     const body = `${thumb}
       <div class="body">
-        <h3>${esc(isBadTitle(it.name) ? (slugName(it.url || "") || it.name) : it.name)}</h3>
+        <h3>${esc(displayName(it))}</h3>
         <div class="meta">${meta}</div>
         ${it.details ? `<p class="details">${esc(it.details)}</p>` : ""}
+        ${depNote}
         ${it.url ? `<a class="link" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">View item ↗</a>` : ""}
         ${role === "guest" && it.purchased ? `<div class="tag-bought">✓ Purchased${it.purchasedBy ? " by " + esc(it.purchasedBy) : ""}</div>` : ""}
       </div>`;
     if (role === "guest") {
-      return `<div class="card item ${it.purchased ? "bought" : ""}">
-        <label class="check"><input type="checkbox" data-id="${esc(it.id)}" ${it.purchased ? "checked" : ""}>${it.purchased ? "Purchased" : "Mark bought"}</label>
+      return `<div class="card item${cls} ${it.purchased ? "bought" : ""}">
+        <label class="check"><input type="checkbox" data-id="${esc(it.id)}" ${it.purchased ? "checked" : ""} ${locked ? "disabled" : ""}>${it.purchased ? "Purchased" : locked ? "Not yet" : "Mark bought"}</label>
         ${body}</div>`;
     }
     // Steven: no purchased status, so gifts stay a surprise
-    return `<div class="card item">${body}
+    return `<div class="card item${cls}">${body}
       <div class="item-actions">
         <button class="btn-light" data-edit="${esc(it.id)}">Edit</button>
         <button class="btn-danger" data-del="${esc(it.id)}">Delete</button>
@@ -578,7 +631,10 @@ function render() {
   $("list").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const it = items.find(x => x.id === b.dataset.del);
     if (confirm(`Delete "${it?.name || "this gift"}"?`)) {
-      try { await store.remove(b.dataset.del); } catch (err) { alert("Could not delete: " + err.message); }
+      try {
+        for (const ch of items.filter(x => x.parentId === b.dataset.del)) await store.update(ch.id, { parentId: "" });
+        await store.remove(b.dataset.del);
+      } catch (err) { alert("Could not delete: " + err.message); }
     }
   });
 }
