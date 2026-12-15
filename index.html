@@ -541,9 +541,10 @@ function render() {
       it.url ? `<span>${esc(hostOf(it.url))}</span>` : ""
     ].join("");
     // Use the saved picture; if there is none, use the top web image result for the gift name.
-    const src = it.image || webImage(searchTerms(it));
+    const savedOk = it.image && (it.image.startsWith("data:") || (!looksLikeLogo(it.image) && !isBadTitle(it.name)));
+    const src = savedOk ? it.image : webImage(searchTerms(it));
     const fallback = esc(webImage(searchTerms(it)));
-    const onErr = it.image
+    const onErr = savedOk
       ? `if(!this.dataset.f){this.dataset.f=1;this.src='${fallback}'}else{this.closest('.thumb-wrap').remove()}`
       : `this.closest('.thumb-wrap').remove()`;
     const img = src ? `<img class="thumb" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="${onErr}">` : "";
