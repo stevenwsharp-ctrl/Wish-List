@@ -129,7 +129,7 @@
           <div id="dropZone" class="drop-zone" tabindex="0">
             <img id="fPreview" class="preview hidden" alt="">
             <div style="flex:1">
-              <div class="drop-help"><strong>Easiest:</strong> on the product page, right-click the photo → <em>Copy Image</em>, then click here and press <kbd>Ctrl</kbd>+<kbd>V</kbd> (<kbd>⌘</kbd>+<kbd>V</kbd> on Mac). You can also drag a photo here or
+              <div class="drop-help"><strong>Automatic:</strong> the site finds a photo from the gift name. To use a different photo, copy it, click here and press <kbd>Ctrl</kbd>+<kbd>V</kbd> (<kbd>⌘</kbd>+<kbd>V</kbd> on Mac), drag a photo here, or
                 <label for="fFile" class="file-link">choose a file</label>.</div>
               <input id="fFile" type="file" accept="image/*" class="hidden">
               <input id="fImage" type="text" placeholder="…or paste a picture link (https://…/photo.jpg)" autocomplete="off" style="margin-top:6px">
@@ -280,6 +280,27 @@ $("switchUser").onclick = () => {
 };
 
 /* ---- Steven: add / edit ---- */
+/* ---- Web image search (Bing thumbnail service: returns the top image for a search) ---- */
+function webImage(q) {
+  q = (q || "").trim();
+  return q ? `https://tse2.mm.bing.net/th?q=${encodeURIComponent(q)}&w=400&h=400&c=7&rs=1&p=0` : "";
+}
+// Product words from the link, e.g. amazon.com/Kinco-Premium-Leather-Gloves/dp/... → "Kinco Premium Leather Gloves"
+function slugWords(url) {
+  try {
+    const parts = new URL(url).pathname.split("/").filter(Boolean);
+    const dp = parts.findIndex(p => p === "dp" || p === "gp" || p === "p" || p === "ip");
+    const cand = dp > 0 ? parts[dp - 1] : parts.find(p => /[a-z]-[a-z]/i.test(p)) || "";
+    return decodeURIComponent(cand).replace(/[-_+]+/g, " ").replace(/\.\w+$/, "").trim();
+  } catch { return ""; }
+}
+function searchTerms(it) {
+  const name = (it.name || "").trim();
+  const host = hostOf(it.url || "");
+  if (name && name !== host && name !== "Gift") return name;
+  return slugWords(it.url || "") || name;
+}
+
 /* ---- Product pictures ----
    Uses the free Microlink service to read the product page's preview image
    (the same picture that shows when you share the link in a text message). */
@@ -365,11 +386,20 @@ async function autoFill() {
   if (normalizeUrl($("fUrl").value) !== url) return; // link changed meanwhile
   if (title && !$("fName").value.trim()) $("fName").value = title.slice(0, 120);
   if (imageData || $("fImage").value.trim()) { $("imgStatus").textContent = ""; return; }
-  if (image) { $("fImage").value = image; showPreview(image); }
-  $("imgStatus").textContent = image ? "Picture found ✓"
-    : "No picture found (Amazon often blocks this). Copy the photo on the product page and paste it here.";
+  if (image) { $("fImage").value = image; showPreview(image); $("imgStatus").textContent = "Picture found ✓"; }
+  else webPreview();
+}
+// When there is no saved picture, preview the web search picture for the gift name.
+function webPreview() {
+  if (imageData || $("fImage").value.trim()) return;
+  const src = webImage(searchTerms({ name: $("fName").value, url: normalizeUrl($("fUrl").value) }));
+  showPreview(src);
+  $("clearImg").classList.add("hidden");
+  $("imgStatus").textContent = src ? "Picture from a web search for the gift name ✓ (paste a different one if it is wrong)" : "";
 }
 $("fUrl").addEventListener("change", autoFill);
+let nameTimer;
+$("fName").addEventListener("input", () => { clearTimeout(nameTimer); nameTimer = setTimeout(webPreview, 600); });
 $("fUrl").addEventListener("paste", () => setTimeout(autoFill, 50));
 
 function resetForm() {
@@ -417,13 +447,13 @@ function startEdit(id) {
   imageData = isData ? it.image : "";
   $("fImage").value = isData ? "" : (it.image || "");
   showPreview(it.image || ""); $("imgStatus").textContent = "";
+  if (!it.image) webPreview();
   lastLooked = normalizeUrl(it.url || "");
   $("fPriority").value = it.priority || "2";
   $("formTitle").textContent = "Edit gift";
   $("saveBtn").textContent = "Save changes";
   $("cancelEdit").classList.remove("hidden");
   window.scrollTo({ top: 0, behavior: "smooth" });
-  if (!it.image) { $("dropZone").focus({ preventScroll: true }); $("imgStatus").textContent = "Copy the product photo, then press Ctrl+V (⌘+V on Mac)."; }
 }
 
 /* ---- Guest: purchased ---- */
@@ -471,11 +501,16 @@ function render() {
       `<span class="${pri === "1" ? "pri-high" : ""}">${esc(PRI[pri])}</span>`,
       it.url ? `<span>${esc(hostOf(it.url))}</span>` : ""
     ].join("");
-    const thumb = it.image
-      ? (it.url
-          ? `<a class="thumb-link" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('a').remove()"></a>`
-          : `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`)
-      : (role === "steven" ? `<button type="button" class="add-pic" data-edit="${esc(it.id)}">＋ Add picture</button>` : "");
+    // Use the saved picture; if there is none, use the top web image result for the gift name.
+    const src = it.image || webImage(searchTerms(it));
+    const fallback = esc(webImage(searchTerms(it)));
+    const onErr = it.image
+      ? `if(!this.dataset.f){this.dataset.f=1;this.src='${fallback}'}else{this.closest('.thumb-wrap').remove()}`
+      : `this.closest('.thumb-wrap').remove()`;
+    const img = src ? `<img class="thumb" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="${onErr}">` : "";
+    const thumb = !img ? "" : it.url
+      ? `<a class="thumb-link thumb-wrap" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${img}</a>`
+      : `<span class="thumb-wrap" style="line-height:0">${img}</span>`;
     const body = `${thumb}
       <div class="body">
         <h3>${esc(it.name)}</h3>
