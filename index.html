@@ -259,6 +259,7 @@ function enter(r) {
   $("guestFilters").classList.toggle("hidden", r !== "guest");
   $("listTitle").textContent = r === "steven" ? "My wish list" : "Steven's gifts";
   render();
+  repairItems();
   backfillImages();
 }
 $("pickGuest").onclick = () => enter("guest");
@@ -302,25 +303,54 @@ function slugWords(url) {
 function searchTerms(it) {
   const host = hostOf(it.url || "");
   let name = (it.name || "").trim();
-  if (name === host || name === "Gift") name = "";
+  if (name === host || name === "Gift" || isBadTitle(name)) name = "";
+  const details = (it.details || "").trim().split(/\s+/).length <= 8 ? (it.details || "").trim() : "";
   const slug = slugWords(it.url || "");
   const seen = new Set(slug.toLowerCase().split(/\s+/));
-  const extra = name.split(/\s+/).filter(w => w && !seen.has(w.toLowerCase())).join(" ");
-  const q = [slug, extra].filter(Boolean).join(" ").trim();
+  const add = text => text.split(/\s+/).filter(w => w && !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase())).join(" ");
+  const q = [slug, add(name), add(details)].filter(Boolean).join(" ").trim();
   return q ? q + " product white background" : "";
 }
+
+// Store pages that block robots return titles like these. Never use them as a gift name.
+function isBadTitle(t) {
+  return /page not found|not found|robot check|captcha|access denied|sorry|something went wrong|^amazon(\.com)?$|^404\b|\berror\b/i.test((t || "").trim());
+}
+const isAmazon = u => /(^|\.)amazon\.|amzn\.(to|com)|a\.co$/i.test(hostOf(u || ""));
+const looksLikeLogo = u => /logo|nav-sprite|favicon|amazon\.com\/images\/G\/|\/G\/01\/gno\//i.test(u || "");
+// Title-case product words from the link, for a gift name when the store blocks the lookup.
+const slugName = u => slugWords(u).split(/\s+/).filter(Boolean).map(w => w.length > 3 && w === w.toUpperCase() ? w : w[0].toUpperCase() + w.slice(1)).join(" ");
 
 /* ---- Product pictures ----
    Uses the free Microlink service to read the product page's preview image
    (the same picture that shows when you share the link in a text message). */
 async function lookupLink(url) {
+  // Amazon blocks this lookup and returns a "Page Not Found" page with its logo, so skip it.
+  // Those gifts get their name from the link and their photo from the web search.
+  if (isAmazon(url)) return { title: slugName(url) };
   try {
     const r = await fetch("https://api.microlink.io/?url=" + encodeURIComponent(url));
     const j = await r.json();
     if (j.status !== "success") return {};
     const d = j.data || {};
-    return { image: d.image?.url || d.logo?.url || "", title: d.title || "" };
+    const title = isBadTitle(d.title) ? slugName(url) : (d.title || "");
+    const image = isBadTitle(d.title) || looksLikeLogo(d.image?.url) ? "" : (d.image?.url || "");
+    return { image, title };
   } catch { return {}; }
+}
+
+// Repair gifts that were saved with a "Page Not Found" name or a store logo (runs once, Steven view).
+async function repairItems() {
+  if (role !== "steven") return;
+  for (const it of items) {
+    const badName = isBadTitle(it.name);
+    const badImg = it.image && !it.image.startsWith("data:") && (looksLikeLogo(it.image) || badName);
+    if (!badName && !badImg) continue;
+    const patch = {};
+    if (badName) patch.name = slugName(it.url || "") || hostOf(it.url || "") || "Gift";
+    if (badImg) patch.image = "";
+    try { await store.update(it.id, patch); } catch {}
+  }
 }
 
 let imageData = "";   // a pasted / uploaded picture, stored as a small JPEG
@@ -522,7 +552,7 @@ function render() {
       : `<span class="thumb-wrap" style="line-height:0">${img}</span>`;
     const body = `${thumb}
       <div class="body">
-        <h3>${esc(it.name)}</h3>
+        <h3>${esc(isBadTitle(it.name) ? (slugName(it.url || "") || it.name) : it.name)}</h3>
         <div class="meta">${meta}</div>
         ${it.details ? `<p class="details">${esc(it.details)}</p>` : ""}
         ${it.url ? `<a class="link" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">View item ↗</a>` : ""}
@@ -564,7 +594,7 @@ async function backfillImages() {
   }
 }
 
-store.subscribe(list => { items = list; render(); backfillImages(); });
+store.subscribe(list => { items = list; render(); repairItems(); backfillImages(); });
 
 // Keep the role during this browser tab session.
 try { const r = sessionStorage.getItem("xmas-role"); if (r === "guest" || r === "steven") enter(r); } catch {}
