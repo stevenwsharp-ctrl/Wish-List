@@ -87,6 +87,16 @@
   .dep-note { font-size: .85rem; margin-top: 6px; color: var(--muted); font-style: italic; }
   .dep-note.ok { color: var(--green); font-style: normal; font-weight: 600; }
   @media (max-width: 560px) { .item.child { margin-left: 22px; } .item.child::before { left: -20px; } }
+  .dont h2 { margin: 0 0 4px; font-size: 1.15rem; }
+  .dont-help { font-size: .85rem; color: var(--muted); margin-bottom: 8px; }
+  .dont-add { display: flex; gap: 8px; }
+  .dont-add input { flex: 1; }
+  .dont ul { list-style: none; margin: 10px 0 0; padding: 0; }
+  .dont li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); word-wrap: break-word; }
+  .dont li:first-child { border-top: 0; }
+  .dont li span { flex: 1; min-width: 0; }
+  .dont li span::before { content: "🚫 "; }
+  .dont li button { padding: 3px 10px; font-size: .8rem; }
   .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
   .hidden { display: none !important; }
   @media (max-width: 560px) { .row { grid-template-columns: 1fr; } .item { flex-wrap: wrap; } .thumb { width: 84px; height: 84px; } }
@@ -182,6 +192,17 @@
       </div>
     </div>
     <div id="list"></div>
+
+    <!-- DO NOT BUY -->
+    <section id="dontCard" class="card dont hidden" style="margin-top:22px">
+      <h2 id="dontTitle">Do not buy</h2>
+      <div class="dont-help" id="dontHelp"></div>
+      <form id="dontForm" class="dont-add hidden">
+        <input id="dontInput" type="text" placeholder="Example: more socks, another ski jacket" autocomplete="off" maxlength="200">
+        <button type="submit" class="btn-primary">Add</button>
+      </form>
+      <ul id="dontList"></ul>
+    </section>
   </main>
 </div>
 
@@ -250,6 +271,7 @@ if (useFirebase) {
 const $ = id => document.getElementById(id);
 let role = null;           // "steven" | "guest"
 let items = [];
+let dontItems = [];        // "Do not buy" notes (saved in the same database list, with kind: "dont")
 let filter = "all";
 let editingId = null;
 
@@ -547,8 +569,32 @@ function fillParentOptions(editId) {
   if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
 }
 
+function renderDont() {
+  const steven = role === "steven";
+  $("dontCard").classList.toggle("hidden", !steven && !dontItems.length);
+  $("dontForm").classList.toggle("hidden", !steven);
+  $("dontTitle").textContent = steven ? "Things I do not need" : "Please do not buy";
+  $("dontHelp").textContent = steven
+    ? "Type a short description of something you do not need. Guests see this list."
+    : "Steven does not need these things.";
+  $("dontList").innerHTML = dontItems.length
+    ? dontItems.map(d => `<li><span>${esc(d.text)}</span>${steven ? `<button class="btn-danger" data-dont-del="${esc(d.id)}">Delete</button>` : ""}</li>`).join("")
+    : `<li class="dont-help" style="border:0">Nothing here yet.</li>`;
+  $("dontList").querySelectorAll("[data-dont-del]").forEach(b => b.onclick = async () => {
+    try { await store.remove(b.dataset.dontDel); } catch (err) { alert("Could not delete: " + err.message); }
+  });
+}
+$("dontForm").onsubmit = async e => {
+  e.preventDefault();
+  const text = $("dontInput").value.trim();
+  if (!text) return;
+  try { await store.add({ kind: "dont", text, createdAt: Date.now() }); $("dontInput").value = ""; $("dontInput").focus(); }
+  catch (err) { alert("Could not save: " + err.message); }
+};
+
 function render() {
   if (!role) return;
+  renderDont();
   let list = [...items].sort((a, b) => (a.priority || "2").localeCompare(b.priority || "2") || (a.createdAt || 0) - (b.createdAt || 0));
   if (role === "guest") {
     const bought = list.filter(i => i.purchased).length;
@@ -651,7 +697,10 @@ async function backfillImages() {
   }
 }
 
-store.subscribe(list => { items = list; render(); repairItems(); backfillImages(); });
+store.subscribe(list => {
+  items = list.filter(i => i.kind !== "dont");
+  dontItems = list.filter(i => i.kind === "dont").sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  render(); repairItems(); backfillImages(); });
 
 // Keep the role during this browser tab session.
 try { const r = sessionStorage.getItem("xmas-role"); if (r === "guest" || r === "steven") enter(r); } catch {}
