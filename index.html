@@ -64,9 +64,15 @@
   .tag-bought { color: var(--green); font-weight: 700; font-size: .85rem; margin-top: 6px; }
   .item-actions { display: flex; gap: 6px; flex-direction: column; }
   .item-actions button { padding: 5px 10px; font-size: .85rem; }
+  .thumb { width: 110px; height: 110px; object-fit: contain; background: #fff; border: 1px solid var(--line);
+           border-radius: 10px; flex-shrink: 0; }
+  a.thumb-link { flex-shrink: 0; line-height: 0; }
+  .img-row { display: flex; gap: 10px; align-items: flex-start; }
+  .preview { width: 64px; height: 64px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .img-status { font-size: .8rem; color: var(--muted); min-height: 1.1em; margin-top: 3px; }
   .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
   .hidden { display: none !important; }
-  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } .item { flex-wrap: wrap; } }
+  @media (max-width: 560px) { .row { grid-template-columns: 1fr; } .item { flex-wrap: wrap; } .thumb { width: 84px; height: 84px; } }
 </style>
 </head>
 <body>
@@ -111,6 +117,14 @@
           <input id="fUrl" type="text" placeholder="https://www.example.com/product" autocomplete="off">
           <label for="fName">Gift name</label>
           <input id="fName" type="text" placeholder="Leave empty to use the website name" autocomplete="off">
+          <label for="fImage">Picture link <span style="font-weight:400;color:var(--muted)">(found automatically from the link — or paste one: right-click the product photo → Copy image address)</span></label>
+          <div class="img-row">
+            <img id="fPreview" class="preview hidden" alt="">
+            <div style="flex:1">
+              <input id="fImage" type="text" placeholder="https://.../photo.jpg" autocomplete="off">
+              <div id="imgStatus" class="img-status"></div>
+            </div>
+          </div>
           <label for="fDetails">Details (size, color, model, notes)</label>
           <textarea id="fDetails" placeholder="Size L, black. Any brand is OK."></textarea>
           <div class="row">
@@ -231,6 +245,7 @@ function enter(r) {
   $("guestFilters").classList.toggle("hidden", r !== "guest");
   $("listTitle").textContent = r === "steven" ? "My wish list" : "Steven's gifts";
   render();
+  backfillImages();
 }
 $("pickGuest").onclick = () => enter("guest");
 $("pickSteven").onclick = () => {
@@ -253,9 +268,49 @@ $("switchUser").onclick = () => {
 };
 
 /* ---- Steven: add / edit ---- */
+/* ---- Product pictures ----
+   Uses the free Microlink service to read the product page's preview image
+   (the same picture that shows when you share the link in a text message). */
+async function lookupLink(url) {
+  try {
+    const r = await fetch("https://api.microlink.io/?url=" + encodeURIComponent(url));
+    const j = await r.json();
+    if (j.status !== "success") return {};
+    const d = j.data || {};
+    return { image: d.image?.url || d.logo?.url || "", title: d.title || "" };
+  } catch { return {}; }
+}
+
+function showPreview(src) {
+  const p = $("fPreview");
+  if (!src) { p.classList.add("hidden"); p.removeAttribute("src"); return; }
+  p.onerror = () => { p.classList.add("hidden"); $("imgStatus").textContent = "This picture link does not load. Paste a different one."; };
+  p.onload = () => { p.classList.remove("hidden"); };
+  p.src = src;
+}
+$("fImage").addEventListener("input", () => { $("imgStatus").textContent = ""; showPreview($("fImage").value.trim()); });
+
+let lastLooked = "";
+async function autoFill() {
+  const url = normalizeUrl($("fUrl").value);
+  if (!url || url === lastLooked) return;
+  lastLooked = url;
+  $("imgStatus").textContent = "Finding picture…";
+  const { image, title } = await lookupLink(url);
+  if (normalizeUrl($("fUrl").value) !== url) return; // link changed meanwhile
+  if (title && !$("fName").value.trim()) $("fName").value = title.slice(0, 120);
+  if (image && !$("fImage").value.trim()) { $("fImage").value = image; showPreview(image); }
+  $("imgStatus").textContent = image ? "Picture found." : "No picture found. You can paste a picture link.";
+}
+$("fUrl").addEventListener("change", autoFill);
+$("fUrl").addEventListener("paste", () => setTimeout(autoFill, 50));
+
 function resetForm() {
   editingId = null;
+  lastLooked = "";
   $("itemForm").reset();
+  showPreview("");
+  $("imgStatus").textContent = "";
   $("formTitle").textContent = "Add a gift";
   $("saveBtn").textContent = "Add to list";
   $("cancelEdit").classList.add("hidden");
@@ -268,8 +323,16 @@ $("itemForm").onsubmit = async e => {
   let name = $("fName").value.trim();
   const details = $("fDetails").value.trim();
   if (!url && !name) { alert("Add a link or a gift name."); return; }
+  let image = normalizeUrl($("fImage").value);
+  if (url && (!image || !name)) {
+    $("saveBtn").disabled = true; $("imgStatus").textContent = "Finding picture…";
+    const found = await lookupLink(url);
+    $("saveBtn").disabled = false;
+    if (!image) image = found.image || "";
+    if (!name && found.title) name = found.title.slice(0, 120);
+  }
   if (!name) name = hostOf(url) || "Gift";
-  const data = { url, name, details, price: $("fPrice").value.trim(), priority: $("fPriority").value };
+  const data = { url, name, details, image, imageTried: true, price: $("fPrice").value.trim(), priority: $("fPriority").value };
   try {
     if (editingId) await store.update(editingId, data);
     else await store.add({ ...data, createdAt: Date.now(), purchased: false, purchasedBy: "" });
@@ -277,19 +340,13 @@ $("itemForm").onsubmit = async e => {
   } catch (err) { alert("Could not save: " + err.message); }
 };
 
-// Paste a link: fill the name from the website if the name is empty.
-$("fUrl").addEventListener("paste", () => setTimeout(() => {
-  if (!$("fName").value.trim()) {
-    const h = hostOf(normalizeUrl($("fUrl").value));
-    if (h) $("fName").placeholder = "e.g. item from " + h;
-  }
-}, 0));
-
 function startEdit(id) {
   const it = items.find(x => x.id === id); if (!it) return;
   editingId = id;
   $("fUrl").value = it.url || ""; $("fName").value = it.name || "";
   $("fDetails").value = it.details || ""; $("fPrice").value = it.price || "";
+  $("fImage").value = it.image || ""; showPreview(it.image || ""); $("imgStatus").textContent = "";
+  lastLooked = normalizeUrl(it.url || "");
   $("fPriority").value = it.priority || "2";
   $("formTitle").textContent = "Edit gift";
   $("saveBtn").textContent = "Save changes";
@@ -342,7 +399,12 @@ function render() {
       `<span class="${pri === "1" ? "pri-high" : ""}">${esc(PRI[pri])}</span>`,
       it.url ? `<span>${esc(hostOf(it.url))}</span>` : ""
     ].join("");
-    const body = `
+    const thumb = it.image
+      ? (it.url
+          ? `<a class="thumb-link" href="${esc(it.url)}" target="_blank" rel="noopener noreferrer"><img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.closest('a').remove()"></a>`
+          : `<img class="thumb" src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`)
+      : "";
+    const body = `${thumb}
       <div class="body">
         <h3>${esc(it.name)}</h3>
         <div class="meta">${meta}</div>
@@ -374,7 +436,19 @@ function render() {
   });
 }
 
-store.subscribe(list => { items = list; render(); });
+// Find pictures for gifts that were added before pictures existed (runs once per gift).
+const backfilling = new Set();
+async function backfillImages() {
+  if (role !== "steven") return;
+  for (const it of items) {
+    if (it.image || it.imageTried || !it.url || backfilling.has(it.id)) continue;
+    backfilling.add(it.id);
+    const { image } = await lookupLink(it.url);
+    try { await store.update(it.id, { image: image || "", imageTried: true }); } catch {}
+  }
+}
+
+store.subscribe(list => { items = list; render(); backfillImages(); });
 
 // Keep the role during this browser tab session.
 try { const r = sessionStorage.getItem("xmas-role"); if (r === "guest" || r === "steven") enter(r); } catch {}
